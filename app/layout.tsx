@@ -1,12 +1,56 @@
 import type { Metadata } from "next";
+import type { Viewport } from "next";
 import "./globals.css";
 import Header from "@/components/Header";
 import BottomNav from "@/components/BottomNav";
 import DotWaveCanvas from "@/components/DotWaveCanvas";
 
+const siteUrl = "https://deployscience.com";
+const title = "deployscience labs — research, accelerated.";
+const description =
+  "deployscience labs accelerates research by building systems that help to reason, verify, and move faster without sacrificing rigour.";
+
 export const metadata: Metadata = {
-  title: "deployscience labs | research, accelerated.",
-  description: "research, accelerated.",
+  metadataBase: new URL(siteUrl),
+  title,
+  description,
+  alternates: {
+    canonical: siteUrl,
+  },
+  openGraph: {
+    title,
+    description,
+    url: siteUrl,
+    siteName: "deployscience labs",
+    type: "website",
+    images: [
+      {
+        url: "/opengraph-image.png",
+        width: 1200,
+        height: 630,
+        alt: "deployscience labs — research, accelerated.",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: [
+      {
+        url: "/twitter-image.png",
+        alt: "deployscience labs — research, accelerated.",
+      },
+    ],
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#000000",
 };
 
 export default function RootLayout({
