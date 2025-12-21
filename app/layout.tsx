@@ -8,7 +8,7 @@ import DotWaveCanvas from "@/components/DotWaveCanvas";
 const siteUrl = "https://deployscience.com";
 const title = "deployscience labs — research, accelerated.";
 const description =
-  "deployscience labs accelerates research by building systems that help to reason, verify, and move faster without sacrificing rigour.";
+  "deployscience labs is a research lab focused on accelerating discovery through computation. we build systems that help researchers reason, verify, and move faster without sacrificing rigour.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -30,12 +30,19 @@ export const metadata: Metadata = {
         height: 630,
         alt: "deployscience labs — research, accelerated.",
       },
+      {
+        url: "/og-square.png",
+        width: 1200,
+        height: 1200,
+        alt: "deployscience labs — research, accelerated.",
+      },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title,
-    description,
+    description:
+      "systems that help researchers reason, verify, and move faster without sacrificing rigour.",
     images: [
       {
         url: "/twitter-image.png",
