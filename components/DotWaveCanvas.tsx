@@ -22,6 +22,16 @@ type GridBuffers = {
   noiseSeed: Float32Array;
 };
 
+type NavigatorExtended = Navigator & {
+  userAgentData?: {
+    mobile?: boolean;
+  };
+  connection?: {
+    saveData?: boolean;
+    effectiveType?: string;
+  };
+};
+
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
@@ -33,18 +43,34 @@ const smoothstep = (edge0: number, edge1: number, x: number) => {
 const randomBetween = (min: number, max: number) =>
   min + Math.random() * (max - min);
 
-const createGrid = (width: number, height: number): GridBuffers => {
+const createGrid = (
+  width: number,
+  height: number,
+  qualityScale = 1,
+): GridBuffers => {
   const area = Math.max(width * height, 1);
-  const targetPoints = clamp(Math.floor(area / 120), 6000, 36000);
+  const quality = clamp(qualityScale, 0.35, 1);
+  const baseTarget = Math.floor(area / 120);
+  const targetPoints = clamp(Math.floor(baseTarget * quality), 4000, 32000);
   const spacing = clamp(Math.sqrt(area / targetPoints), 10, 26);
   const columns = Math.floor(width / spacing) + 26;
   const rows = Math.floor(height / spacing) + 40;
   const depthSpacing = spacing * 0.78;
+  const strideForDepth = (ratio: number) => {
+    if (ratio > 0.85) return 5;
+    if (ratio > 0.7) return 4;
+    if (ratio > 0.5) return 2;
+    return 1;
+  };
+
   let total = 0;
   const cullThreshold = rows * 0.95;
   for (let row = 0; row < rows; row += 1) {
+    const ratio = row / rows;
+    const stride = strideForDepth(ratio);
     for (let col = 0; col < columns; col += 1) {
       if (row > cullThreshold && (row + col) % 2 === 0) continue;
+      if (stride > 1 && (row + col) % stride !== 0) continue;
       total += 1;
     }
   }
@@ -64,15 +90,17 @@ const createGrid = (width: number, height: number): GridBuffers => {
   for (let row = 0; row < rows; row += 1) {
     const z = row * depthSpacing;
     const ratio = row / rows;
+    const stride = strideForDepth(ratio);
     for (let col = 0; col < columns; col += 1) {
       if (row > cullThreshold && (row + col) % 2 === 0) continue;
+      if (stride > 1 && (row + col) % stride !== 0) continue;
       const x = col * spacing - widthWorld * 0.5;
       positionsX[ptr] = x;
       positionsZ[ptr] = z;
       screenX[ptr] = 0;
       screenY[ptr] = 0;
-      const fade = Math.pow(1 - ratio, 1.1);
-      depthAlpha[ptr] = clamp(0.08 + fade * 0.92, 0.08, 1);
+      const fade = Math.pow(1 - ratio, 1.15);
+      depthAlpha[ptr] = clamp(0.06 + fade * 0.9, 0.04, 1);
       depthRatio[ptr] = ratio;
       noiseSeed[ptr] = Math.random() * Math.PI * 2;
       ptr += 1;
@@ -112,8 +140,26 @@ export default function DotWaveCanvas() {
       tilt: 0.34,
     };
 
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
-    let grid = createGrid(width, height);
+    const narrowViewportMedia = window.matchMedia("(max-width: 768px)");
+    let dprCap = 2;
+    let qualityScale = 1;
+    const computeQualitySettings = () => {
+      const nav = navigator as NavigatorExtended;
+      const connection = nav.connection;
+      const saveData = connection?.saveData;
+      const effectiveType = connection?.effectiveType || "";
+      const uaMobile = nav.userAgentData?.mobile;
+      const isSlowConnection =
+        effectiveType === "slow-2g" || effectiveType === "2g";
+      const lowPower =
+        !!saveData || isSlowConnection || !!uaMobile || narrowViewportMedia.matches;
+      dprCap = lowPower ? 1 : 2;
+      qualityScale = lowPower ? 0.55 : 1;
+    };
+    computeQualitySettings();
+
+    let dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+    let grid = createGrid(width, height, qualityScale);
     let dotRadius = 1.35;
     let dotDiameter = dotRadius * 2;
     const hash = new SpatialHash(dotDiameter * 1.05);
@@ -150,45 +196,6 @@ export default function DotWaveCanvas() {
 
     const pointerRadius = () => grid.spacing * 7.5;
 
-    const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.imageSmoothingEnabled = true;
-      dotRadius = clamp(width / 1100 + 1.15, 1.2, 2.1);
-      dotDiameter = dotRadius * 2;
-      hash.setCellSize(dotDiameter * 1.1);
-      grid = createGrid(width, height);
-      dotSprite = buildDotSprite();
-    };
-
-    resize();
-
-    let reduceMotion = false;
-    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    reduceMotion = motionQuery.matches;
-    const handleMotion = (event: MediaQueryListEvent) => {
-      reduceMotion = event.matches;
-    };
-    const detachMotionListener = (() => {
-      if (typeof motionQuery.addEventListener === "function") {
-        motionQuery.addEventListener("change", handleMotion);
-        return () =>
-          motionQuery.removeEventListener("change", handleMotion);
-      }
-      const legacy = motionQuery as MediaQueryList & {
-        addListener?: (cb: (event: MediaQueryListEvent) => void) => void;
-        removeListener?: (cb: (event: MediaQueryListEvent) => void) => void;
-      };
-      legacy.addListener?.(handleMotion);
-      return () => legacy.removeListener?.(handleMotion);
-    })();
-
     const pointerToWorld = (clientX: number, clientY: number) => {
       const normX = clientX / width - 0.5;
       const normZ = clientY / height;
@@ -197,24 +204,37 @@ export default function DotWaveCanvas() {
       pointer.targetStrength = 1;
     };
 
+    let pendingPointerEvent: PointerEvent | null = null;
+    let pointerMoveFrame = 0;
+    const flushPointerMove = () => {
+      pointerMoveFrame = 0;
+      if (!pendingPointerEvent) return;
+      pointerToWorld(
+        pendingPointerEvent.clientX,
+        pendingPointerEvent.clientY,
+      );
+      pendingPointerEvent = null;
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      pendingPointerEvent = event;
+      if (!pointerMoveFrame) {
+        pointerMoveFrame = window.requestAnimationFrame(flushPointerMove);
+      }
+    };
+
     const dampPointer = () => {
       pointer.targetStrength = 0;
     };
 
-    const handlePointerMove = (event: PointerEvent) => {
-      pointerToWorld(event.clientX, event.clientY);
-    };
-
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerdown", handlePointerMove);
-    window.addEventListener("pointerup", dampPointer);
-    window.addEventListener("pointerleave", dampPointer);
-    window.addEventListener("blur", dampPointer);
-    window.addEventListener("resize", resize);
-
     let frameId = 0;
     let simTime = 0;
-    let lastTimestamp = 0;
+    let lastRenderTime = 0;
+    const maxFPS = 30;
+    const minFrameDelay = 1000 / maxFPS;
+    let isAnimating = false;
+    let isCanvasVisible = true;
+    let reduceMotion = false;
 
     let activeFormation = 0;
     let transitioningTo = 1;
@@ -276,14 +296,8 @@ export default function DotWaveCanvas() {
       }
     };
 
-    const render = (timestamp: number) => {
-      frameId = window.requestAnimationFrame(render);
-      if (!lastTimestamp) {
-        lastTimestamp = timestamp;
-      }
-      const delta = (timestamp - lastTimestamp) / 1000;
-      lastTimestamp = timestamp;
-      const timeScale = reduceMotion ? 0.05 : 1;
+    const renderFrame = (delta: number) => {
+      const timeScale = reduceMotion ? 0 : 1;
       simTime += delta * timeScale;
 
       if (!isTransitioning && simTime >= nextSwitchAt) {
@@ -311,7 +325,10 @@ export default function DotWaveCanvas() {
 
       pointer.x += (pointer.targetX - pointer.x) * 0.08;
       pointer.z += (pointer.targetZ - pointer.z) * 0.08;
-      pointer.strength += (pointer.targetStrength - pointer.strength) * 0.04;
+      const pointerSmoothing =
+        pointer.targetStrength < pointer.strength ? 0.12 : 0.06;
+      pointer.strength +=
+        (pointer.targetStrength - pointer.strength) * pointerSmoothing;
 
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, width, height);
@@ -350,7 +367,10 @@ export default function DotWaveCanvas() {
         grid.screenY[i] = sy;
       }
 
-      relax(2);
+      const shouldRelax = pointer.strength > 0.05 || isTransitioning;
+      if (shouldRelax) {
+        relax(1);
+      }
 
       if (!dotSprite) {
         dotSprite = buildDotSprite();
@@ -376,17 +396,129 @@ export default function DotWaveCanvas() {
       ctx.globalAlpha = 1;
     };
 
-    frameId = window.requestAnimationFrame(render);
+    const render = (timestamp: number) => {
+      if (!isAnimating) return;
+      frameId = window.requestAnimationFrame(render);
+      if (!lastRenderTime) {
+        lastRenderTime = timestamp;
+      }
+      const elapsed = timestamp - lastRenderTime;
+      if (elapsed < minFrameDelay) {
+        return;
+      }
+      lastRenderTime = timestamp;
+      const delta = Math.min(elapsed, 1000) / 1000;
+      renderFrame(delta);
+    };
+
+    const startAnimation = () => {
+      if (isAnimating) return;
+      if (reduceMotion || document.hidden || !isCanvasVisible) {
+        renderFrame(0);
+        return;
+      }
+      isAnimating = true;
+      lastRenderTime = 0;
+      frameId = window.requestAnimationFrame(render);
+    };
+
+    const stopAnimation = () => {
+      if (!isAnimating) return;
+      isAnimating = false;
+      window.cancelAnimationFrame(frameId);
+      frameId = 0;
+    };
+
+    const updateAnimationState = () => {
+      if (reduceMotion || document.hidden || !isCanvasVisible) {
+        stopAnimation();
+        renderFrame(0);
+        return;
+      }
+      startAnimation();
+    };
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      computeQualitySettings();
+      dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      dotRadius = clamp(width / 1100 + 1.15, 1.2, 2.1);
+      dotDiameter = dotRadius * 2;
+      hash.setCellSize(dotDiameter * 1.1);
+      grid = createGrid(width, height, qualityScale);
+      dotSprite = buildDotSprite();
+      if (!isAnimating || reduceMotion) {
+        renderFrame(0);
+      }
+    };
+
+    resize();
+
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    reduceMotion = motionQuery.matches;
+    updateAnimationState();
+
+    const handleMotion = (event: MediaQueryListEvent) => {
+      reduceMotion = event.matches;
+      updateAnimationState();
+    };
+    const detachMotionListener = (() => {
+      if (typeof motionQuery.addEventListener === "function") {
+        motionQuery.addEventListener("change", handleMotion);
+        return () =>
+          motionQuery.removeEventListener("change", handleMotion);
+      }
+      const legacy = motionQuery as MediaQueryList & {
+        addListener?: (cb: (event: MediaQueryListEvent) => void) => void;
+        removeListener?: (cb: (event: MediaQueryListEvent) => void) => void;
+      };
+      legacy.addListener?.(handleMotion);
+      return () => legacy.removeListener?.(handleMotion);
+    })();
+
+    const handleVisibilityChange = () => {
+      updateAnimationState();
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerdown", handlePointerMove);
+    window.addEventListener("pointerup", dampPointer);
+    window.addEventListener("pointerleave", dampPointer);
+    window.addEventListener("blur", dampPointer);
+    window.addEventListener("resize", resize);
+
+    const canvasObserver =
+      "IntersectionObserver" in window
+        ? new IntersectionObserver((entries) => {
+            const [entry] = entries;
+            isCanvasVisible = entry ? entry.isIntersecting : true;
+            updateAnimationState();
+          })
+        : null;
+    canvasObserver?.observe(canvas);
 
     return () => {
+      stopAnimation();
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerdown", handlePointerMove);
       window.removeEventListener("pointerup", dampPointer);
       window.removeEventListener("pointerleave", dampPointer);
       window.removeEventListener("blur", dampPointer);
       window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       detachMotionListener();
-      window.cancelAnimationFrame(frameId);
+      if (pointerMoveFrame) {
+        window.cancelAnimationFrame(pointerMoveFrame);
+      }
+      canvasObserver?.disconnect();
     };
   }, []);
 
