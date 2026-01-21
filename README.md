@@ -1,6 +1,6 @@
 ## deployscience labs SPA
 
-Single-page-feel Next.js experience for deployscience labs with a persistent canvas-driven dot wave background plus tabs for research, about, contact, and hidden publications routes. The app uses the App Router and statically exports for GitHub Pages.
+Single-page-feel Next.js experience for deployscience labs with a persistent canvas-driven dot wave background plus tabs for home, publications, research, and contact routes. The app uses the App Router and statically exports for GitHub Pages.
 
 ### Local development
 
@@ -17,7 +17,6 @@ Environment variables (all optional):
 
 - `NEXT_PUBLIC_BASE_PATH` – repo sub-path for GitHub Pages (e.g. `/deployscience.github.io`). When unset the site assumes it is mounted at `/`.
 - `NEXT_PUBLIC_ASSET_PREFIX` – override static asset prefix. Defaults to the same value as `NEXT_PUBLIC_BASE_PATH`.
-- `NEXT_PUBLIC_SHOW_PUBLICATIONS` – set to `true` to reveal the publications tab in the bottom nav.
 
 ### Build & export
 
@@ -27,10 +26,10 @@ npm run build
 
 The project uses `output: "export"` so `next build` writes the static bundle to `out/`, ready for GitHub Pages.
 
-### Publications placeholders
+### Publications
 
-- `/publications` is present but hidden from the navigation unless `NEXT_PUBLIC_SHOW_PUBLICATIONS=true`.
-- `/publications/[slug]` currently ships one static example page (`sample-paper`) so the layout is available during export. Add additional slugs by extending `placeholderSlugs` in `app/publications/[slug]/page.tsx`.
+- `/publications` lists every entry defined in `lib/publications.ts` with lab-authored summaries.
+- Each card links directly to its `downloadUrl`, so update `lib/publications.ts` to change the target or add new entries.
 
 ### Deployment
 
